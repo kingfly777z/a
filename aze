@@ -1,0 +1,282 @@
+repeat wait() until game:IsLoaded() and game.Players.LocalPlayer
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CommF = ReplicatedStorage.Remotes.CommF_
+
+------------------------------------------------
+-- SAFE INVENTORY
+------------------------------------------------
+local function getInventorySafe()
+	if not CommF then return {} end
+	local success, result = pcall(function()
+		return CommF:InvokeServer("getInventory")
+	end)
+	return success and result or {}
+end
+
+local function getItemCount(item)
+	local inventory = getInventorySafe()
+	for _, v in pairs(inventory) do
+		if type(v) == "table" and v.Name and string.find(string.lower(v.Name), string.lower(item)) then
+			return v.Count or v.Quantity or 0
+		end
+	end
+	return 0
+end
+
+------------------------------------------------
+-- GUI
+------------------------------------------------
+local gui = Instance.new("ScreenGui", player.PlayerGui)
+gui.ResetOnSpawn = false
+
+local main = Instance.new("Frame", gui)
+main.Size = UDim2.new(0, 760, 0, 260)
+main.Position = UDim2.new(0.5, -380, 0.2, 0)
+main.BackgroundColor3 = Color3.fromRGB(15,15,20)
+main.BackgroundTransparency = 0.05
+
+Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+
+local stroke = Instance.new("UIStroke", main)
+stroke.Thickness = 2
+stroke.Color = Color3.fromRGB(0,170,255)
+stroke.Transparency = 0.2
+
+------------------------------------------------
+-- DRAG
+------------------------------------------------
+local dragging, dragStart, startPos
+
+main.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		dragStart = input.Position
+		startPos = main.Position
+
+		-- small animation
+		TweenService:Create(main, TweenInfo.new(0.1), {
+			Size = UDim2.new(0, 750, 0, 255)
+		}):Play()
+	end
+end)
+
+main.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = false
+
+		TweenService:Create(main, TweenInfo.new(0.1), {
+			Size = UDim2.new(0, 760, 0, 260)
+		}):Play()
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+		local delta = input.Position - dragStart
+		main.Position = UDim2.new(
+			startPos.X.Scale,
+			startPos.X.Offset + delta.X,
+			startPos.Y.Scale,
+			startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+------------------------------------------------
+-- TOP BAR BUTTON
+------------------------------------------------
+local webhookBtn = Instance.new("TextButton", main)
+webhookBtn.Size = UDim2.new(0, 130, 0, 35)
+webhookBtn.Position = UDim2.new(1, -140, 0, 10)
+webhookBtn.Text = "Webhook"
+webhookBtn.TextColor3 = Color3.new(1,1,1)
+webhookBtn.BackgroundColor3 = Color3.fromRGB(0,140,255)
+webhookBtn.TextSize = 16
+
+Instance.new("UICorner", webhookBtn).CornerRadius = UDim.new(0, 8)
+
+------------------------------------------------
+-- HOVER EFFECT
+------------------------------------------------
+local function addHover(btn)
+	local normal = btn.BackgroundColor3
+
+	btn.MouseEnter:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.15), {
+			BackgroundColor3 = Color3.fromRGB(0,180,255)
+		}):Play()
+	end)
+
+	btn.MouseLeave:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.15), {
+			BackgroundColor3 = normal
+		}):Play()
+	end)
+end
+
+addHover(webhookBtn)
+
+------------------------------------------------
+-- CONTENT GRID
+------------------------------------------------
+local content = Instance.new("Frame", main)
+content.BackgroundTransparency = 1
+content.Position = UDim2.new(0, 10, 0, 55)
+content.Size = UDim2.new(1, -20, 1, -65)
+
+local layout = Instance.new("UIListLayout", content)
+layout.FillDirection = Enum.FillDirection.Horizontal
+layout.Padding = UDim.new(0.03,0)
+
+------------------------------------------------
+-- CELL
+------------------------------------------------
+local function makeCell(parent)
+	local holder = Instance.new("Frame", parent)
+	holder.Size = UDim2.new(0.23, 0, 1, 0)
+	holder.BackgroundColor3 = Color3.fromRGB(25,25,30)
+
+	Instance.new("UICorner", holder).CornerRadius = UDim.new(0, 10)
+
+	local icon = Instance.new("ImageLabel", holder)
+	icon.Size = UDim2.new(1,0,0.7,0)
+	icon.BackgroundTransparency = 1
+
+	local count = Instance.new("TextLabel", holder)
+	count.Size = UDim2.new(1,0,0.3,0)
+	count.Position = UDim2.new(0,0,0.7,0)
+	count.BackgroundTransparency = 1
+	count.TextScaled = true
+	count.TextColor3 = Color3.fromRGB(255,255,255)
+	count.Font = Enum.Font.GothamBold
+
+	return icon, count
+end
+
+------------------------------------------------
+-- ITEMS
+------------------------------------------------
+local SHEET = "rbxassetid://74438215337810"
+
+local tracked = {
+	{ query = "Fool's Gold",      rectOffset = Vector2.new(305,153) },
+	{ query = "Leviathan Scale",  rectOffset = Vector2.new(305,457) },
+	{ query = "Mythical Scroll",  rectOffset = Vector2.new(609,305) },
+	{ query = "Legendary Scroll", rectOffset = Vector2.new(761,153) },
+}
+
+local ui = {}
+
+for _, it in ipairs(tracked) do
+	local icon, count = makeCell(content)
+	icon.Image = SHEET
+	icon.ImageRectOffset = it.rectOffset
+	icon.ImageRectSize = Vector2.new(150,150)
+
+	table.insert(ui, {query = it.query, label = count})
+end
+
+------------------------------------------------
+-- UPDATE LOOP
+------------------------------------------------
+task.spawn(function()
+	while true do
+		for _, r in ipairs(ui) do
+			r.label.Text = r.query .. "\n" .. getItemCount(r.query)
+		end
+		wait(5)
+	end
+end)
+
+------------------------------------------------
+-- WEBHOOK UI
+------------------------------------------------
+local webhookFrame = Instance.new("Frame", gui)
+webhookFrame.Size = main.Size
+webhookFrame.Position = main.Position
+webhookFrame.BackgroundColor3 = Color3.fromRGB(15,15,20)
+webhookFrame.Visible = false
+
+Instance.new("UICorner", webhookFrame).CornerRadius = UDim.new(0, 12)
+
+local back = Instance.new("TextButton", webhookFrame)
+back.Size = UDim2.new(0, 40, 0, 30)
+back.Position = UDim2.new(0, 10, 0, 10)
+back.Text = "<"
+back.BackgroundColor3 = Color3.fromRGB(50,50,60)
+back.TextColor3 = Color3.new(1,1,1)
+
+Instance.new("UICorner", back).CornerRadius = UDim.new(0, 6)
+
+addHover(back)
+
+local box = Instance.new("TextBox", webhookFrame)
+box.Size = UDim2.new(0.8, 0, 0, 40)
+box.Position = UDim2.new(0.1, 0, 0.35, 0)
+box.PlaceholderText = "Webhook Discord..."
+box.BackgroundColor3 = Color3.fromRGB(30,30,35)
+box.TextColor3 = Color3.new(1,1,1)
+
+Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
+
+local sendBtn = Instance.new("TextButton", webhookFrame)
+sendBtn.Size = UDim2.new(0.4, 0, 0, 45)
+sendBtn.Position = UDim2.new(0.3, 0, 0.6, 0)
+sendBtn.Text = "Send Stats"
+sendBtn.BackgroundColor3 = Color3.fromRGB(0,140,255)
+sendBtn.TextColor3 = Color3.new(1,1,1)
+
+Instance.new("UICorner", sendBtn).CornerRadius = UDim.new(0, 8)
+
+addHover(sendBtn)
+
+------------------------------------------------
+-- SWITCH UI
+------------------------------------------------
+webhookBtn.MouseButton1Click:Connect(function()
+	main.Visible = false
+	webhookFrame.Visible = true
+end)
+
+back.MouseButton1Click:Connect(function()
+	webhookFrame.Visible = false
+	main.Visible = true
+end)
+
+------------------------------------------------
+-- WEBHOOK SEND
+------------------------------------------------
+sendBtn.MouseButton1Click:Connect(function()
+	local url = box.Text
+	if url == "" then return end
+
+	local data = {
+		["embeds"] = {{
+			["title"] = "📊 PLAYER STATS",
+			["description"] = "**"..player.Name.."**",
+			["color"] = 3447003,
+			["fields"] = {
+				{name="Mythical Scroll",value=tostring(getItemCount("Mythical Scroll")),inline=true},
+				{name="Legendary Scroll",value=tostring(getItemCount("Legendary Scroll")),inline=true},
+				{name="Fool's Gold",value=tostring(getItemCount("Fool's Gold")),inline=true},
+				{name="Leviathan Scale",value=tostring(getItemCount("Leviathan Scale")),inline=true},
+			}
+		}}
+	}
+
+	local http = (syn and syn.request) or request or http_request
+
+	http({
+		Url = url,
+		Method = "POST",
+		Headers = {["Content-Type"] = "application/json"},
+		Body = HttpService:JSONEncode(data)
+	})
+end)
