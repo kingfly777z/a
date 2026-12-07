@@ -13,6 +13,7 @@
   "DFIntRenderTextureTotalBudgetCount": "16384",
   "DFIntRenderTextureLoadingBudgetMB": "1024",
   "DFIntRenderTextureLoadingMaxMB": "256",
+  "FFlagDisablePostFx": "True",
   "DFIntUITextureHighMaxRenderTextureSize": "2048",
   "DFIntUITextureMediumMaxRenderTextureSize": "2048",
   "DFFlagAddClientOsNameServerReplicatorStatsTemp": "False",
